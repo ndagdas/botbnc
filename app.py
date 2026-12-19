@@ -25,8 +25,8 @@
 #      otomatik dönüştürülür).
 #
 #  Opsiyonel ortam değişkenleri:
-#    EXCHANGE, WEBHOOK_SECRET, MEXC_OPEN_TYPE (1=isolated, 2=cross;
-#    varsayılan 1), MEXC_PROXY_URL (sabit IP'li proxy),
+#    EXCHANGE, WEBHOOK_SECRET, MEXC_OPEN_TYPE (1=isolated, 2=cross; varsayılan 2=CROSS),
+#    MEXC_PROXY_URL (sabit IP'li proxy),
 #    MEXC_BASE_URL (varsayılan https://api.mexc.com),
 #    MAX_NOTIONAL_USDT (tek emir için notional üst sınırı; 0=kapalı),
 #    BINANCE_API_KEY/BINANCE_API_SECRET, MEXC_API_KEY/MEXC_API_SECRET
@@ -75,7 +75,9 @@ CACHE_TTL = 300
 
 # ── MEXC ayarları ────────────────────────────────────────────
 MEXC_BASE      = os.environ.get("MEXC_BASE_URL", "https://api.mexc.com").rstrip("/")
-MEXC_OPEN_TYPE = int(os.environ.get("MEXC_OPEN_TYPE", "1") or 1)   # 1 isolated, 2 cross
+MEXC_OPEN_TYPE = int(os.environ.get("MEXC_OPEN_TYPE", "2") or 2)   # 1 isolated, 2 cross (varsayılan: CROSS)
+if MEXC_OPEN_TYPE not in (1, 2):
+    MEXC_OPEN_TYPE = 2
 MEXC_PROXY     = os.environ.get("MEXC_PROXY_URL", "").strip()
 
 
