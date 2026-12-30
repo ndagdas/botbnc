@@ -20,6 +20,7 @@ class Signal:
     scores: list = field(default_factory=list)
     status: str = 'watching'
     entered: bool = False
+    monitoring_complete: bool = False
     last_error: str = ''
     last_details: dict = field(default_factory=dict)
     last_gate: str = 'waiting_for_market_data'
@@ -52,7 +53,7 @@ class SignalManager:
     def _record(self, row):
         try:
             with OBSERVATIONS.open('a', encoding='utf-8') as f:
-                f.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
+                f.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\\n')
         except Exception as exc:
             log.warning('Observation persistence failed: %s', exc)
 
@@ -61,40 +62,59 @@ class SignalManager:
         while True:
             with self.lock:
                 s = self.signals.get(sid)
-                if not s or s.status != 'watching': return
-            try: self.evaluate(sid)
+                if not s or s.monitoring_complete:
+                    return
+            try:
+                self.evaluate(sid)
             except Exception as exc:
                 log.exception('Signal evaluation failed for %s', sid)
                 with self.lock:
-                    if sid in self.signals: self.signals[sid].last_error = str(exc)[:300]
+                    if sid in self.signals:
+                        self.signals[sid].last_error = str(exc)[:300]
             with self.lock:
                 s = self.signals.get(sid)
-                if not s or s.status != 'watching': return
+                if not s or s.monitoring_complete:
+                    return
                 remaining = max(0.0, s.expires_at - time.time())
-            if remaining <= 0: return
+            if remaining <= 0:
+                return
             time.sleep(min(interval, remaining))
 
     def evaluate(self, sid):
         with self.lock:
             s = self.signals[sid]
-            if s.status != 'watching': return {'status': s.status, 'score': s.last_score}
+            if s.monitoring_complete:
+                return {'status': s.status, 'monitoring_complete': True, 'score': s.last_score}
             now = time.time()
             if now >= s.expires_at:
-                s.status = 'expired'
-                self._record({'at': now, 'signal_id': sid, 'symbol': s.symbol, 'status': 'expired', 'score': s.last_score})
-                return {'status': 'expired', 'score': s.last_score}
+                s.monitoring_complete = True
+                self._record({'at': now, 'signal_id': sid, 'symbol': s.symbol,
+                              'status': s.status, 'event': 'observation_window_complete',
+                              'score': s.last_score})
+                return {'status': s.status, 'monitoring_complete': True, 'score': s.last_score}
+
             metrics = self.state.metrics(s.symbol)
             score, parts = calculate_score(metrics, self.settings.max_spread_bps, self.settings.stale_after_seconds)
             gate_ok, gate_reason = self.execution.precheck(s.symbol, metrics)
             s.last_score, s.last_details, s.last_gate = score, parts, gate_reason
             bucket = int((now - s.created_at) // self.settings.candle_seconds)
             sample = {'bucket': bucket, 'score': score, 'at': now, 'parts': parts, 'gate': gate_reason}
-            if not s.scores or s.scores[-1].get('bucket') != bucket: s.scores.append(sample)
-            else: s.scores[-1].update(sample)
+            if not s.scores or s.scores[-1].get('bucket') != bucket:
+                s.scores.append(sample)
+            else:
+                s.scores[-1].update(sample)
+
             self._record({'at': now, 'signal_id': sid, 'symbol': s.symbol, 'source': s.source,
-                          'status': 'watching', 'score': score, 'threshold': self.settings.score_threshold,
+                          'status': s.status, 'score': score, 'threshold': self.settings.score_threshold,
                           'gate': gate_reason, 'parts': parts})
-            # Intrabar: enter immediately on the first score+market-quality pass.
+
+            # Once entered, keep observing until the full signal window ends,
+            # but never create a second paper entry for this signal.
+            if s.entered:
+                return {'status': 'entered', 'score': score, 'bucket': bucket,
+                        'details': parts, 'gate': gate_reason, 'monitoring_complete': False}
+
+            # Intrabar: enter once at the first score + market-quality pass.
             if score >= self.settings.score_threshold and 'error' not in parts and gate_ok:
                 result = self.execution.open_long(s.symbol, s.signal_id, score, parts)
                 if result.get('accepted'):
@@ -104,4 +124,5 @@ class SignalManager:
                                   'status': 'paper_entered', 'score': score, 'execution': result})
                     log.info('Paper signal entered: %s score=%.2f', sid, score)
                     return {'status': 'entered', 'score': score, 'details': parts, 'execution': result}
-            return {'status': 'watching', 'score': score, 'bucket': bucket, 'details': parts, 'gate': gate_reason}
+            return {'status': 'watching', 'score': score, 'bucket': bucket,
+                    'details': parts, 'gate': gate_reason}
