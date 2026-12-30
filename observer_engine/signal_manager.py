@@ -53,7 +53,7 @@ class SignalManager:
     def _record(self, row):
         try:
             with OBSERVATIONS.open('a', encoding='utf-8') as f:
-                f.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\\n')
+                f.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
         except Exception as exc:
             log.warning('Observation persistence failed: %s', exc)
 
