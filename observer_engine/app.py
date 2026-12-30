@@ -85,6 +85,50 @@ def status(signal_id):
     return jsonify({'signal_id':s.signal_id,'symbol':s.symbol,'source':s.source,'status':s.status,'entered':s.entered,'monitoring_complete':s.monitoring_complete,'score':s.last_score,'scores':s.scores,'details':s.last_details,'gate':s.last_gate,'expires_at':s.expires_at,'last_error':s.last_error})
 
 
+@app.get('/signals')
+def signals_overview():
+    """Compact in-memory overview of active and completed paper observations."""
+    try:
+        limit = min(500, max(1, int(request.args.get('limit', 200))))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'limit_must_be_an_integer'}), 400
+
+    with manager.lock:
+        all_signals = list(manager.signals.values())
+        all_signals.sort(key=lambda item: item.created_at, reverse=True)
+        selected = all_signals[:limit]
+        rows = [{
+            'signal_id': item.signal_id,
+            'symbol': item.symbol,
+            'source': item.source,
+            'status': item.status,
+            'entered': item.entered,
+            'monitoring_complete': item.monitoring_complete,
+            'score': round(item.last_score, 2),
+            'threshold': settings.score_threshold,
+            'gate': item.last_gate,
+            'created_at': item.created_at,
+            'expires_at': item.expires_at,
+            'scores': item.scores,
+            'last_error': item.last_error
+        } for item in selected]
+        active_count = sum(1 for item in all_signals if not item.monitoring_complete)
+        completed_count = sum(1 for item in all_signals if item.monitoring_complete)
+        entered_count = sum(1 for item in all_signals if item.entered)
+
+    return jsonify({
+        'mode': 'paper_only',
+        'total_signals_in_memory': len(all_signals),
+        'active_count': active_count,
+        'completed_count': completed_count,
+        'paper_entered_count': entered_count,
+        'returned_count': len(rows),
+        'limit': limit,
+        'signals': rows,
+        'note': 'In-memory only: records may be lost when the Heroku dyno restarts.'
+    })
+
+
 @app.post('/test/start')
 def test_start():
     """Manually start public market-data feeds without a TradingView webhook."""
