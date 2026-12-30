@@ -82,7 +82,7 @@ def webhook():
 def status(signal_id):
     s=manager.signals.get(signal_id)
     if not s: return jsonify({'error':'not_found'}),404
-    return jsonify({'signal_id':s.signal_id,'symbol':s.symbol,'source':s.source,'status':s.status,'score':s.last_score,'scores':s.scores,'details':s.last_details,'gate':s.last_gate,'expires_at':s.expires_at,'last_error':s.last_error})
+    return jsonify({'signal_id':s.signal_id,'symbol':s.symbol,'source':s.source,'status':s.status,'entered':s.entered,'monitoring_complete':s.monitoring_complete,'score':s.last_score,'scores':s.scores,'details':s.last_details,'gate':s.last_gate,'expires_at':s.expires_at,'last_error':s.last_error})
 
 
 @app.post('/test/start')
