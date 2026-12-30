@@ -1,0 +1,60 @@
+ORDER BOOK CONFIRMATION ENGINE - BOTBNС ENTEGRASYONU (PAPER ONLY)
+
+DOĞRU TEST WEBHOOK ADRESİ
+https://botbnc-d8becfabbd9c.herokuapp.com/observer/webhook
+
+MEVCUT BOT KORUMASI
+- Mevcut canlı işlem webhook'u /webhook olarak aynen korunur.
+- Yeni Order Book servisi /observer altında ayrı WSGI uygulaması olarak bağlanır.
+- Order Book modülünde gerçek emir adaptörü yoktur; execution modu kod içinde paper olarak sabittir.
+- Observer ayrı OBSERVER_WEBHOOK_SECRET kullanır. Eski WEBHOOK_SECRET değerini değiştirmeyin.
+
+GITHUB'A YÜKLENECEK DOSYALAR
+- app.py (paketteki dosya, mevcut app.py ile aynı kaynak üzerine güvenli mount eklenmiştir)
+- requirements.txt
+- observer_engine/ klasörünün tamamı
+
+HEROKU CONFIG VARS'A EKLENECEKLER
+OBSERVER_WEBHOOK_SECRET = yeni, uzun, tahmin edilmesi zor bir gizli değer
+OBSERVER_SCORE_THRESHOLD = 75
+OBSERVER_SIGNAL_WINDOW_SECONDS = 600
+OBSERVER_CANDLE_SECONDS = 180
+OBSERVER_MAX_CANDLES = 3
+OBSERVER_MIN_BUY_RATIO = 0.52
+OBSERVER_MIN_DEPTH_USDT = 10000
+OBSERVER_MAX_SPREAD_BPS = 20
+
+ÖNEMLİ: OBSERVER_WEBHOOK_SECRET mevcut WEBHOOK_SECRET ile aynı olmak zorunda değildir. Farklı değer kullanın. Eski API anahtarlarını, Telegram ayarlarını ve WEBHOOK_SECRET değerini değiştirmeyin.
+
+TRADINGVIEW PAPER TEST MESAJI
+{
+  "webhookSecret": "OBSERVER_WEBHOOK_SECRET_DEGERI",
+  "symbol": "{{ticker}}",
+  "action": "long",
+  "signal_id": "{{ticker}}-{{interval}}-{{time}}",
+  "timeframe": "{{interval}}",
+  "price": "{{close}}"
+}
+
+KONTROL ADRESLERİ
+GET  https://botbnc-d8becfabbd9c.herokuapp.com/observer/health
+POST https://botbnc-d8becfabbd9c.herokuapp.com/observer/test/start
+     JSON: {"symbol":"BTCUSDT"}
+GET  https://botbnc-d8becfabbd9c.herokuapp.com/observer/diagnostics/BTCUSDT
+GET  https://botbnc-d8becfabbd9c.herokuapp.com/observer/score/BTCUSDT
+GET  https://botbnc-d8becfabbd9c.herokuapp.com/observer/history/BTCUSDT
+GET  https://botbnc-d8becfabbd9c.herokuapp.com/observer/status/<signal_id>
+
+İLK TEST SIRASI
+1. app.py, requirements.txt ve observer_engine klasörünü GitHub deposunun köküne yükleyin.
+2. Heroku deploy tamamlandıktan sonra /observer/health adresini açın.
+3. webhook_secret_configured alanı true olmalı.
+4. /observer/test/start adresine POST JSON {"symbol":"BTCUSDT"} gönderin.
+5. /observer/diagnostics/BTCUSDT ile Binance ve MEXC bağlantılarını kontrol edin.
+6. TradingView paper alarmını /observer/webhook adresine yönlendirin.
+7. /observer/status/<signal_id> ve /observer/history/BTCUSDT ile sonucu izleyin.
+
+NOT
+- /observer/webhook 202 döndürürse sinyal gözleme alınmıştır; bu, pozisyon açıldığı anlamına gelmez.
+- Skor 75+ ve bütün veri kalite kapıları sağlanırsa yalnızca paper LONG kaydı oluşur.
+- Bu paket mevcut /webhook canlı işlem yolunu değiştirmek için değildir.

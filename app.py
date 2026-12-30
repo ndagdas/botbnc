@@ -1617,7 +1617,15 @@ def health():
         "platform"        : "heroku"
     }), 200
 
+# Keep the existing live-trading Flask application intact at the root.
+# Mount the separate Order Book observer under /observer. Its execution layer
+# is hard-locked to paper mode and uses its own OBSERVER_WEBHOOK_SECRET.
+legacy_app = app
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
+from observer_engine.app import app as observer_app
+app = DispatcherMiddleware(legacy_app, {"/observer": observer_app})
+
 if __name__ == "__main__":
     log.info(f"Long+Short Bot başlatıldı | Port: {PORT} | "
              f"Varsayılan borsa: {os.environ.get('EXCHANGE', 'binance')}")
-    app.run(host="0.0.0.0", port=PORT, debug=False)
+    legacy_app.run(host="0.0.0.0", port=PORT, debug=False)
