@@ -6,7 +6,7 @@ import asyncio, json, logging, time
 from collections import defaultdict, deque
 import websockets
 import requests
-from models import Book, TradeFlow
+from .models import Book, TradeFlow
 
 log = logging.getLogger(__name__)
 
@@ -112,7 +112,7 @@ class MarketState:
             ev['trade_raw'] = raw[:1200]
 
     def metrics(self, symbol):
-        from score_engine import VenueMetrics
+        from .score_engine import VenueMetrics
         out = {}
         now = time.time()
         for venue in ('binance', 'mexc'):
