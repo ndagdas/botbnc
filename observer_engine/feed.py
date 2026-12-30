@@ -192,7 +192,10 @@ async def binance_loop(symbol, state, stop_event):
 
 async def mexc_loop(symbol, state, stop_event):
     base = symbol[:-4] if symbol.endswith('USDT') else symbol
-    contract = f'{base}_USDT'
+    # MEXC lists CYPH as a stock-futures contract, not CYPH_USDT.
+    # Keep TradingView/Binance symbol normalization unchanged and map only the MEXC venue symbol.
+    mexc_contract_symbols = {'CYPHUSDT': 'CYPHSTOCK_USDT'}
+    contract = mexc_contract_symbols.get(symbol, f'{base}_USDT')
     # Fetch official contractSize from the standard public contract-detail endpoint.
     # Do not block WebSocket startup if the REST endpoint is temporarily unavailable.
     async def load_contract_size():
