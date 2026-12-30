@@ -173,7 +173,7 @@ def history(symbol):
     return jsonify({'symbol': symbol.upper(), 'count': len(rows), 'observations': rows[-200:]})
 
 @app.get('/health')
-def health(): return jsonify({'status':'running','mode':settings.mode,'signal_window_seconds':settings.signal_window_seconds,'candle_seconds':settings.candle_seconds,'max_candles':settings.max_candles,'execution':'paper_only' if settings.mode!='live' else 'live_blocked','active_feed_symbols':list(feed_threads),'active_signals':sum(1 for x in manager.signals.values() if x.status=='watching'),'auto_evaluation':'enabled','feed_symbols':list(feed_threads),'score_threshold':settings.score_threshold,'min_buy_ratio':settings.min_buy_ratio,'observation_log':'data/signal_observations.jsonl','webhook_secret_configured':bool(settings.webhook_secret),'tradingview_webhook':'/webhook'})
+def health(): return jsonify({'status':'running','mode':settings.mode,'signal_window_seconds':settings.signal_window_seconds,'candle_seconds':settings.candle_seconds,'max_candles':settings.max_candles,'execution':'paper_only' if settings.mode!='live' else 'live_blocked','active_feed_symbols':list(feed_threads),'active_signals':sum(1 for x in manager.signals.values() if x.status=='watching'),'auto_evaluation':'enabled','feed_symbols':list(feed_threads),'score_threshold':settings.score_threshold,'min_buy_ratio':settings.min_buy_ratio,'observation_log':'data/signal_observations.jsonl','webhook_secret_configured':bool(settings.webhook_secret),'tradingview_webhook':'/observer/webhook'})
 
 if __name__=='__main__':
     log.info('Order Book Engine starting in %s mode',settings.mode)
