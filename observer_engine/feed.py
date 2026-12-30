@@ -235,21 +235,61 @@ async def mexc_loop(symbol, state, stop_event):
                         await ws.send(json.dumps({'method':'ping'}))
                         await asyncio.sleep(15)
                 hb = asyncio.create_task(heartbeat())
-                async for raw in ws:
-                    if stop_event.is_set(): break
+                # Use a receive timeout as well as heartbeats: a socket that stays
+                # open but receives no market data must be recycled and diagnosed.
+                while not stop_event.is_set():
+                    try:
+                        raw = await asyncio.wait_for(ws.recv(), timeout=35)
+                    except asyncio.TimeoutError:
+                        raise TimeoutError(f'MEXC no inbound message for 35s ({contract})')
+
                     d = json.loads(raw)
-                    channel = d.get('channel', '')
-                    data = d.get('data') or {}
-                    if channel == 'push.depth' and isinstance(data, dict):
-                        bids, asks = data.get('bids'), data.get('asks')
-                        if isinstance(bids, list) and isinstance(asks, list):
-                            state.snapshot('mexc', symbol, bids, asks, mexc=True, raw=raw, incremental=True)
+                    if not isinstance(d, dict):
+                        ev = state.events[('mexc', symbol)]
+                        ev['book_raw'] = str(raw)[:1200]
+                        log.warning('MEXC non-object message for %s: %s', contract, str(raw)[:300])
+                        continue
+
+                    channel = str(d.get('channel') or d.get('c') or '')
+                    data = d.get('data')
+                    if data is None:
+                        data = d.get('result', {})
+                    if channel in ('pong', 'rs.ping'):
+                        continue
+
+                    # Keep subscription acknowledgements and server-side errors visible.
+                    if channel.startswith('rs.') or channel in ('error', 'rs.error'):
+                        ev = state.events[('mexc', symbol)]
+                        ev['book_raw'] = str(raw)[:1200]
+                        if d.get('success') is False or 'error' in channel:
+                            ev['last_error'] = f'MEXC subscription response: {str(d)[:250]}'
+                            log.error('MEXC subscription rejected for %s: %s', contract, str(d)[:500])
+                        else:
+                            log.info('MEXC subscription acknowledgement for %s: %s', contract, str(d)[:300])
+                        continue
+
+                    # Accept documented channel names and tolerate a channel prefix/suffix
+                    # change while still requiring the expected market-data fields.
+                    if channel.endswith('push.depth') or channel == 'push.depth':
+                        if isinstance(data, dict):
+                            bids, asks = data.get('bids'), data.get('asks')
+                            if isinstance(bids, list) and isinstance(asks, list):
+                                state.snapshot('mexc', symbol, bids, asks, mexc=True, raw=raw, incremental=True)
+                                log.debug('MEXC depth update %s: bids=%d asks=%d', contract, len(bids), len(asks))
+                            else:
+                                ev = state.events[('mexc', symbol)]
+                                ev['book_parse_errors'] += 1; ev['book_raw'] = str(raw)[:1200]
+                                log.warning('MEXC depth payload missing bids/asks for %s: keys=%s', contract, list(data.keys()))
                         else:
                             ev = state.events[('mexc', symbol)]
-                            ev['book_parse_errors'] += 1; ev['book_raw'] = raw[:1200]
-                            log.warning('MEXC depth payload missing bids/asks: %s', list(data.keys()))
-                    elif channel == 'push.deal':
-                        rows = data if isinstance(data, list) else [data]
+                            ev['book_parse_errors'] += 1; ev['book_raw'] = str(raw)[:1200]
+                        continue
+
+                    if channel.endswith('push.deal') or channel == 'push.deal':
+                        if isinstance(data, dict) and isinstance(data.get('deals'), list):
+                            rows = data['deals']
+                        else:
+                            rows = data if isinstance(data, list) else [data]
                         for t in rows:
                             if not isinstance(t, dict): continue
                             try:
@@ -267,8 +307,14 @@ async def mexc_loop(symbol, state, stop_event):
                                 state.trade('mexc', symbol, t['p'], qty_base, side == 1, raw=raw)
                             except Exception as parse_error:
                                 ev = state.events[('mexc', symbol)]
-                                ev['trade_parse_errors'] += 1; ev['trade_raw'] = raw[:1200]
-                                log.warning('MEXC deal parse error: %s', parse_error)
+                                ev['trade_parse_errors'] += 1; ev['trade_raw'] = str(raw)[:1200]
+                                log.warning('MEXC deal parse error for %s: %s', contract, parse_error)
+                        continue
+
+                    # Unknown messages are retained for diagnosis instead of silently discarded.
+                    ev = state.events[('mexc', symbol)]
+                    ev['book_raw'] = str(raw)[:1200]
+                    log.info('MEXC non-market message for %s channel=%r payload=%s', contract, channel, str(raw)[:300])
         except Exception as e:
             state.set_error('mexc', symbol, e); log.warning('MEXC WS %s: %s', contract, e)
             await asyncio.sleep(3)
