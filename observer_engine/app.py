@@ -48,8 +48,14 @@ def webhook():
     if not re.fullmatch(r'[A-Z0-9]{2,30}USDT', symbol):
         return jsonify({'status': 'rejected', 'reason': 'symbol_must_be_usdt_perpetual'}), 400
 
-    action = str(data.get('action', data.get('side', ''))).strip().lower()
-    if action not in ('long', 'buy'):
+    # TradingView Pine payload compatibility: accept action/side in either
+    # field, including LONG/BUY casing and an empty action with a valid side.
+    action_value = data.get('action')
+    if action_value is None or not str(action_value).strip():
+        action_value = data.get('side', '')
+    action = str(action_value).strip().lower()
+    side = str(data.get('side', '')).strip().lower()
+    if action not in ('long', 'buy') and side not in ('long', 'buy'):
         return jsonify({'status': 'rejected', 'reason': 'long_signal_only'}), 400
 
     signal_id = str(data.get('signal_id') or data.get('signalId') or '').strip()
