@@ -127,7 +127,8 @@ def signals_overview():
     for position in execution.snapshot():
         if position.get('status') == 'open':
             book = state.books[('binance', position['symbol'])]
-            if book.mid > 0:
+            if (book.mid > 0 and book.updated_at > 0
+                    and time.time() - book.updated_at <= settings.stale_after_seconds):
                 execution.update_mark(position['signal_id'], book.mid)
 
     with manager.lock:
