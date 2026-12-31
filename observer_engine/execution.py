@@ -43,7 +43,9 @@ class Execution:
                 'opened_at': time.time(), 'updated_at': time.time(),
                 'gross_pnl_usdt': 0.0, 'estimated_fees_usdt': self.notional_usdt * self.fee_rate * 2,
                 'net_pnl_usdt': -self.notional_usdt * self.fee_rate * 2,
-                'pnl_pct': -self.fee_rate * 2 * 100
+                'pnl_pct': -self.fee_rate * 2 * 100,
+                'post_entry_candles': [], 'current_candle': None,
+                'tracking_seconds': 180, 'tracking_candles': 3
             }
             self.paper_orders[signal_id] = order
             log.info('PAPER LONG %s signal=%s score=%.2f entry=%.8f notional=%.2f',
@@ -66,6 +68,36 @@ class Execution:
             order['estimated_fees_usdt'] = fees
             order['net_pnl_usdt'] = gross - fees
             order['pnl_pct'] = (order['net_pnl_usdt'] / order['notional_usdt']) * 100
+
+            # Three 180-second OHLC candles measured from actual paper entry.
+            elapsed = max(0.0, order['updated_at'] - order['opened_at'])
+            bucket = int(elapsed // order['tracking_seconds'])
+            current = order.get('current_candle')
+            if bucket < order['tracking_candles']:
+                if current is None or current.get('candle') != bucket + 1:
+                    if current is not None:
+                        current['complete'] = True
+                        current['change_pct'] = (current['close'] / order['entry_price'] - 1) * 100
+                        current['direction'] = 'UP' if current['close'] > current['open'] else ('DOWN' if current['close'] < current['open'] else 'FLAT')
+                        order['post_entry_candles'].append(dict(current))
+                    current = {'candle': bucket + 1, 'start_seconds': bucket * 180,
+                               'end_seconds': (bucket + 1) * 180, 'open': float(mark_price),
+                               'high': float(mark_price), 'low': float(mark_price),
+                               'close': float(mark_price), 'complete': False}
+                    order['current_candle'] = current
+                else:
+                    current['high'] = max(current['high'], float(mark_price))
+                    current['low'] = min(current['low'], float(mark_price))
+                    current['close'] = float(mark_price)
+                current['change_pct'] = (current['close'] / order['entry_price'] - 1) * 100
+                current['direction'] = 'UP' if current['close'] > current['open'] else ('DOWN' if current['close'] < current['open'] else 'FLAT')
+            elif current is not None:
+                current['complete'] = True
+                current['change_pct'] = (current['close'] / order['entry_price'] - 1) * 100
+                current['direction'] = 'UP' if current['close'] > current['open'] else ('DOWN' if current['close'] < current['open'] else 'FLAT')
+                if not order['post_entry_candles'] or order['post_entry_candles'][-1]['candle'] != current['candle']:
+                    order['post_entry_candles'].append(dict(current))
+                order['current_candle'] = None
             return dict(order)
 
 
@@ -82,6 +114,14 @@ class Execution:
             order['exit_price'] = float(exit_price)
             order['closed_at'] = time.time()
             order['updated_at'] = order['closed_at']
+            current = order.get('current_candle')
+            if current is not None:
+                current['complete'] = True
+                current['change_pct'] = (current['close'] / order['entry_price'] - 1) * 100
+                current['direction'] = 'UP' if current['close'] > current['open'] else ('DOWN' if current['close'] < current['open'] else 'FLAT')
+                if not order['post_entry_candles'] or order['post_entry_candles'][-1]['candle'] != current['candle']:
+                    order['post_entry_candles'].append(dict(current))
+                order['current_candle'] = None
             return dict(order)
 
     def snapshot(self):
