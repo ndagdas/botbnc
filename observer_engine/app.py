@@ -1,5 +1,6 @@
 import asyncio, logging, threading, time, json, re
-from flask import Flask, request, jsonify
+from pathlib import Path
+from flask import Flask, request, jsonify, send_from_directory
 from .config import settings
 from .feed import MarketState, binance_loop
 from .signal_manager import SignalManager
@@ -91,6 +92,29 @@ def status(signal_id):
     return jsonify({'signal_id':s.signal_id,'symbol':s.symbol,'source':s.source,'status':s.status,'entered':s.entered,'monitoring_complete':s.monitoring_complete,'score':s.last_score,'scores':s.scores,'details':s.last_details,'gate':s.last_gate,'expires_at':s.expires_at,'last_error':s.last_error})
 
 
+@app.get('/dashboard')
+def dashboard():
+    """Read-only paper signal dashboard; does not submit or manage orders."""
+    return send_from_directory(Path(__file__).resolve().parent, 'dashboard.html')
+
+
+@app.post('/paper/close/<signal_id>')
+def close_paper_position(signal_id):
+    position = next((p for p in execution.snapshot() if p.get('signal_id') == signal_id), None)
+    if not position:
+        return jsonify({'status': 'not_found'}), 404
+    if position.get('status') != 'open':
+        return jsonify({'status': 'already_closed', 'position': position}), 409
+    book = state.books[('binance', position['symbol'])]
+    if book.mid <= 0 or time.time() - book.updated_at > settings.stale_after_seconds:
+        return jsonify({'status': 'rejected', 'reason': 'fresh_binance_price_unavailable'}), 409
+    closed = execution.close_position(signal_id, book.mid)
+    if not closed:
+        return jsonify({'status': 'rejected', 'reason': 'paper_position_not_open'}), 409
+    manager.open_symbols.discard(position['symbol'])
+    return jsonify({'status': 'closed', 'position': closed}), 200
+
+
 @app.get('/signals')
 def signals_overview():
     """Compact in-memory overview of active and completed paper observations."""
@@ -98,6 +122,14 @@ def signals_overview():
         limit = min(500, max(1, int(request.args.get('limit', 200))))
     except (TypeError, ValueError):
         return jsonify({'error': 'limit_must_be_an_integer'}), 400
+
+    # Refresh open paper positions from the latest Binance book even after the signal-observation window ends.
+    for position in execution.snapshot():
+        if position.get('status') == 'open':
+            book = state.books[('binance', position['symbol'])]
+            if (book.mid > 0 and book.updated_at > 0
+                    and time.time() - book.updated_at <= settings.stale_after_seconds):
+                execution.update_mark(position['signal_id'], book.mid)
 
     with manager.lock:
         all_signals = list(manager.signals.values())
@@ -116,7 +148,8 @@ def signals_overview():
             'created_at': item.created_at,
             'expires_at': item.expires_at,
             'scores': item.scores,
-            'last_error': item.last_error
+            'last_error': item.last_error,
+            'paper_position': next((p for p in execution.snapshot() if p.get('signal_id') == item.signal_id), None)
         } for item in selected]
         active_count = sum(1 for item in all_signals if not item.monitoring_complete)
         completed_count = sum(1 for item in all_signals if item.monitoring_complete)
@@ -128,6 +161,9 @@ def signals_overview():
         'active_count': active_count,
         'completed_count': completed_count,
         'paper_entered_count': entered_count,
+        'paper_positions': execution.snapshot(),
+        'paper_notional_usdt': execution.notional_usdt,
+        'unrealized_net_pnl_usdt': round(sum(p.get('net_pnl_usdt', 0) for p in execution.snapshot() if p.get('status') == 'open'), 4),
         'returned_count': len(rows),
         'limit': limit,
         'signals': rows,

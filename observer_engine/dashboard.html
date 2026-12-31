@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order Book Observer • Paper Trading</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d30;--line:#26354d;--muted:#91a2bb;--text:#e9f0fb;--green:#32d296;--red:#ff6b78;--amber:#f5bd4f}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 15% 0,#182947 0,transparent 32%),var(--bg);color:var(--text);font:14px/1.5 system-ui,Segoe UI,Arial}main{max-width:1350px;margin:auto;padding:28px 20px 50px}.top,.toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}h1{font-size:25px;margin:0}.sub,small,.muted,footer{color:var(--muted)}.pill,.tag{display:inline-block;border:1px solid #315477;border-radius:30px;padding:5px 10px;font-size:11px}.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:22px 0}.card,.tablebox,.notice{background:linear-gradient(145deg,#15233a,#101a2b);border:1px solid var(--line);border-radius:14px}.card{padding:16px}.num{font-size:25px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}.green{color:var(--green)}.red{color:var(--red)}.amber{color:var(--amber)}.notice{padding:13px 16px;margin-bottom:18px;border-left:3px solid var(--amber)}.toolbar{margin:18px 0}.toolbar input,.toolbar select,.toolbar button{background:#111d30;border:1px solid var(--line);border-radius:9px;padding:9px 12px;color:var(--text)}button{cursor:pointer}.tablebox{overflow:auto}table{width:100%;border-collapse:collapse;min-width:1120px}th,td{text-align:left;padding:12px;border-bottom:1px solid #223149;white-space:nowrap}th{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:#111b2c;position:sticky;top:0}.symbol{font-weight:700}.tag.entered{background:#123b34;color:#6ee7b7}.tag.watch{background:#3c3018;color:#ffd37a}.tag.done{background:#263348;color:#aebed3}.empty{text-align:center;padding:32px;color:var(--muted)}footer{font-size:12px;margin-top:16px}@media(max-width:900px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:18px 10px}}
+</style></head><body><main>
+<div class="top"><div><h1>Order Book Observer</h1><div class="sub">Paper işlem takip paneli • Binance fiyat verisi • 100 USDT / işlem</div></div><div class="pill" id="mode">BAĞLANIYOR…</div></div>
+<section class="cards">
+<div class="card"><small>Toplam sinyal</small><div class="num" id="total">—</div></div>
+<div class="card"><small>Paper işlem</small><div class="num" id="entered">—</div></div>
+<div class="card"><small>Açık paper işlem</small><div class="num amber" id="open">—</div></div>
+<div class="card"><small>Toplam net açık K/Z</small><div class="num" id="pnl">—</div></div>
+<div class="card"><small>İşlem başı büyüklük</small><div class="num" id="size">100 USDT</div></div>
+</section>
+<div class="notice"><b>Hesaplama:</b> LONG miktarı = 100 USDT / giriş fiyatı. Net açık K/Z, Binance order-book orta fiyatına göre hesaplanır ve tahmini %0,04 giriş + %0,04 çıkış komisyonu düşülür. Bu komisyon varsayımdır; gerçek MEXC komisyonu değildir. Paper modudur, canlı emir göndermez.</div>
+<div class="toolbar"><b>Paper işlem kayıtları</b><div><input id="search" placeholder="Coin ara…"><select id="filter"><option value="all">Tüm kayıtlar</option><option value="open">Açık işlemler</option><option value="watching">Giriş bekleyen</option></select><button id="refresh">Yenile</button></div></div>
+<div class="tablebox"><table><thead><tr><th>Coin</th><th>Durum</th><th>Giriş fiyatı</th><th>Anlık fiyat</th><th>Miktar</th><th>Notional</th><th>Brüt K/Z</th><th>Tahmini komisyon</th><th>Net K/Z</th><th>Net %</th><th>Skor</th><th>Giriş zamanı</th><th>İşlem</th></tr></thead><tbody id="rows"><tr><td colspan="13" class="empty">Veriler yükleniyor…</td></tr></tbody></table></div>
+<footer>Otomatik yenileme: 3 saniye. Açık pozisyonların mark fiyatı Binance order-book mid değeridir. Kayıtlar şu anda RAM'de tutulur; Heroku dyno yeniden başlarsa kaybolabilir. Geçmiş işlemler için kalıcı veritabanı sonraki aşamadır.</footer>
+</main><script>
+const $=id=>document.getElementById(id);let rows=[];
+const n=v=>Number(v||0).toLocaleString('en-US',{minimumFractionDigits:4,maximumFractionDigits:4});
+const money=v=>(Number(v||0)>=0?'+':'')+n(v)+' USDT';
+const cls=v=>Number(v)>=0?'green':'red';
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function render(){
+ const q=$('search').value.trim().toUpperCase(),f=$('filter').value;
+ const list=rows.filter(s=>(!q||String(s.symbol||'').includes(q))&&(f==='all'||(f==='open'&&s.paper_position?.status==='open')||(f==='watching'&&!s.entered)));
+ $('rows').innerHTML=list.length?list.map(s=>{
+  const p=s.paper_position,open=p?.status==='open';
+  const state=open?'<span class="tag entered">AÇIK PAPER</span>':s.entered?'<span class="tag done">GİRİŞ KAYDI</span>':'<span class="tag watch">GİRİŞ BEKLİYOR</span>';
+  const close=open?'<button type="button" data-close="'+esc(s.signal_id)+'">Paper kapat</button>':'—';
+  return '<tr><td class="symbol">'+esc(s.symbol)+'</td><td>'+state+'</td><td>'+(p?n(p.entry_price):'—')+'</td><td>'+(p?n(p.mark_price):'—')+'</td><td>'+(p?n(p.quantity):'—')+'</td><td>'+(p?n(p.notional_usdt):'—')+'</td><td class="'+(p?cls(p.gross_pnl_usdt):'muted')+'">'+(p?money(p.gross_pnl_usdt):'—')+'</td><td>'+(p?n(p.estimated_fees_usdt)+' USDT':'—')+'</td><td class="'+(p?cls(p.net_pnl_usdt):'muted')+'">'+(p?money(p.net_pnl_usdt):'—')+'</td><td class="'+(p?cls(p.pnl_pct):'muted')+'">'+(p?n(p.pnl_pct)+'%':'—')+'</td><td>'+Number(s.score||0).toFixed(2)+'</td><td>'+(p?new Date(p.opened_at*1000).toLocaleString('tr-TR'):'—')+'</td><td>'+close+'</td></tr>';
+ }).join(''):'<tr><td colspan="13" class="empty">Bu filtrede kayıt yok.</td></tr>';
+}
+async function load(){try{const r=await fetch('/observer/signals?limit=500',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();rows=j.signals||[];$('total').textContent=j.total_signals_in_memory??rows.length;$('entered').textContent=j.paper_entered_count??0;const ps=j.paper_positions||[];const open=ps.filter(p=>p.status==='open');$('open').textContent=open.length;const pnl=Number(j.unrealized_net_pnl_usdt||0);$('pnl').textContent=money(pnl);$('pnl').className='num '+cls(pnl);$('size').textContent=n(j.paper_notional_usdt||100)+' USDT';$('mode').textContent='PAPER ONLY • CANLI EMİR KAPALI';render()}catch(e){$('mode').textContent='BAĞLANTI HATASI';$('rows').innerHTML='<tr><td colspan="12" class="empty">'+e.message+'</td></tr>'}}
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-close]');if(!b)return;if(!confirm('Paper pozisyonu güncel Binance fiyatından kapatılsın mı?'))return;b.disabled=true;try{const r=await fetch('/observer/paper/close/'+b.dataset.close,{method:'POST'});const j=await r.json();if(!r.ok)throw Error(j.reason||j.status||('HTTP '+r.status));await load()}catch(e){alert('Paper kapatılamadı: '+e.message);b.disabled=false}});$('refresh').onclick=load;$('search').oninput=render;$('filter').onchange=render;load();setInterval(load,3000);
+</script></body></html>
