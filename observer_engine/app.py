@@ -106,6 +106,13 @@ def signals_overview():
     except (TypeError, ValueError):
         return jsonify({'error': 'limit_must_be_an_integer'}), 400
 
+    # Refresh open paper positions from the latest Binance book even after the signal-observation window ends.
+    for position in execution.snapshot():
+        if position.get('status') == 'open':
+            book = state.books[('binance', position['symbol'])]
+            if book.mid > 0:
+                execution.update_mark(position['signal_id'], book.mid)
+
     with manager.lock:
         all_signals = list(manager.signals.values())
         all_signals.sort(key=lambda item: item.created_at, reverse=True)
