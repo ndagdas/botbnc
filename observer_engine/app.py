@@ -98,6 +98,23 @@ def dashboard():
     return send_from_directory(Path(__file__).resolve().parent, 'dashboard.html')
 
 
+@app.post('/paper/close/<signal_id>')
+def close_paper_position(signal_id):
+    position = next((p for p in execution.snapshot() if p.get('signal_id') == signal_id), None)
+    if not position:
+        return jsonify({'status': 'not_found'}), 404
+    if position.get('status') != 'open':
+        return jsonify({'status': 'already_closed', 'position': position}), 409
+    book = state.books[('binance', position['symbol'])]
+    if book.mid <= 0 or time.time() - book.updated_at > settings.stale_after_seconds:
+        return jsonify({'status': 'rejected', 'reason': 'fresh_binance_price_unavailable'}), 409
+    closed = execution.close_position(signal_id, book.mid)
+    if not closed:
+        return jsonify({'status': 'rejected', 'reason': 'paper_position_not_open'}), 409
+    manager.open_symbols.discard(position['symbol'])
+    return jsonify({'status': 'closed', 'position': closed}), 200
+
+
 @app.get('/signals')
 def signals_overview():
     """Compact in-memory overview of active and completed paper observations."""
