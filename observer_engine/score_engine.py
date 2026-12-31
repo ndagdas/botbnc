@@ -46,7 +46,7 @@ def calculate_score(metrics: Dict[str, VenueMetrics], max_spread_bps=20.0, stale
     market_quality = (0.6 * spread_score + 0.4 * depth_score)
     # Quality remains a gate/weight, not a separate bonus, to preserve the
     # established score threshold semantics.
-    score = round((book + flow + persist + response) * max(0.05, quality), 2)
+    score = round(book + flow + persist + response, 2)
     details = {
         'book_imbalance': round(book, 2), 'market_buy_flow': round(flow, 2),
         'bid_persistence': round(persist, 2), 'price_response': round(response, 2),
