@@ -111,12 +111,14 @@ class SignalManager:
             # Once entered, keep observing until the full signal window ends,
             # but never create a second paper entry for this signal.
             if s.entered:
+                self.execution.update_mark(s.signal_id, self.state.books[('binance', s.symbol)].mid)
                 return {'status': 'entered', 'score': score, 'bucket': bucket,
                         'details': parts, 'gate': gate_reason, 'monitoring_complete': False}
 
             # Intrabar: enter once at the first score + market-quality pass.
             if score >= self.settings.score_threshold and 'error' not in parts and gate_ok:
-                result = self.execution.open_long(s.symbol, s.signal_id, score, parts)
+                entry_price = self.state.books[('binance', s.symbol)].mid
+                result = self.execution.open_long(s.symbol, s.signal_id, score, parts, entry_price)
                 if result.get('accepted'):
                     s.status, s.entered = 'entered', True
                     self.open_symbols.add(s.symbol)
