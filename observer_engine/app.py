@@ -1,4 +1,5 @@
 import asyncio, logging, threading, time, json, re
+from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory
 from .config import settings
 from .feed import MarketState, binance_loop
@@ -122,7 +123,8 @@ def signals_overview():
             'created_at': item.created_at,
             'expires_at': item.expires_at,
             'scores': item.scores,
-            'last_error': item.last_error
+            'last_error': item.last_error,
+            'paper_position': next((p for p in execution.snapshot() if p.get('signal_id') == item.signal_id), None)
         } for item in selected]
         active_count = sum(1 for item in all_signals if not item.monitoring_complete)
         completed_count = sum(1 for item in all_signals if item.monitoring_complete)
@@ -134,6 +136,9 @@ def signals_overview():
         'active_count': active_count,
         'completed_count': completed_count,
         'paper_entered_count': entered_count,
+        'paper_positions': execution.snapshot(),
+        'paper_notional_usdt': execution.notional_usdt,
+        'unrealized_net_pnl_usdt': round(sum(p.get('net_pnl_usdt', 0) for p in execution.snapshot() if p.get('status') == 'open'), 4),
         'returned_count': len(rows),
         'limit': limit,
         'signals': rows,
