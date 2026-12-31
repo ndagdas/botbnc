@@ -1,5 +1,5 @@
 import asyncio, logging, threading, time, json, re
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 from .config import settings
 from .feed import MarketState, binance_loop
 from .signal_manager import SignalManager
@@ -89,6 +89,12 @@ def status(signal_id):
     s=manager.signals.get(signal_id)
     if not s: return jsonify({'error':'not_found'}),404
     return jsonify({'signal_id':s.signal_id,'symbol':s.symbol,'source':s.source,'status':s.status,'entered':s.entered,'monitoring_complete':s.monitoring_complete,'score':s.last_score,'scores':s.scores,'details':s.last_details,'gate':s.last_gate,'expires_at':s.expires_at,'last_error':s.last_error})
+
+
+@app.get('/dashboard')
+def dashboard():
+    """Read-only paper signal dashboard; does not submit or manage orders."""
+    return send_from_directory(Path(__file__).resolve().parent, 'dashboard.html')
 
 
 @app.get('/signals')
