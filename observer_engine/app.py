@@ -1,7 +1,7 @@
 import asyncio, logging, threading, time, json, re
 from flask import Flask, request, jsonify
 from .config import settings
-from .feed import MarketState, binance_loop, mexc_loop
+from .feed import MarketState, binance_loop
 from .signal_manager import SignalManager
 from .execution import Execution
 from .score_engine import calculate_score
@@ -17,7 +17,7 @@ def start_feeds(symbol):
     ev=threading.Event(); stop_events[symbol]=ev
     def worker():
         async def main():
-            await asyncio.gather(binance_loop(symbol,state,ev), mexc_loop(symbol,state,ev))
+            await binance_loop(symbol,state,ev)
         asyncio.run(main())
     t=threading.Thread(target=worker,daemon=True,name=f'feeds-{symbol}')
     t.start(); feed_threads[symbol]=t
@@ -138,39 +138,40 @@ def test_start():
         return jsonify({'error': 'invalid_usdt_symbol'}), 400
     start_feeds(symbol)
     return jsonify({'status': 'feed_start_requested', 'symbol': symbol,
-                    'venues': ['binance', 'mexc'], 'execution': 'paper_only'}), 202
+                    'analysis_exchange': 'binance', 'execution_exchange': 'mexc', 'execution_mode': 'paper_only'}), 202
 
 @app.get('/diagnostics/<symbol>')
 def diagnostics(symbol):
     symbol = symbol.upper()
     metrics = state.metrics(symbol)
-    result = {}
-    for venue in ('binance', 'mexc'):
-        ev = state.events[(venue, symbol)]
-        m = metrics[venue]
-        is_mexc = venue == 'mexc'
-        result[venue] = {
+    ev = state.events[('binance', symbol)]
+    m = metrics['binance']
+    book = state.books[('binance', symbol)]
+    flow = state.flows[('binance', symbol)]
+    return jsonify({
+        'symbol': symbol,
+        'analysis_exchange': 'binance',
+        'execution_exchange': 'mexc',
+        'binance': {
             'connected': ev['connected'],
             'book_connected': ev['book_connected'], 'trade_connected': ev['trade_connected'],
             'book_updates': ev['book'], 'trade_updates': ev['trade'],
-            'book_age_seconds': round(time.time()-state.books[(venue,symbol)].updated_at, 2) if state.books[(venue,symbol)].updated_at else None,
-            'trade_age_seconds': round(time.time()-state.flows[(venue,symbol)].updated_at, 2) if state.flows[(venue,symbol)].updated_at else None,
+            'book_age_seconds': round(time.time()-book.updated_at, 2) if book.updated_at else None,
+            'trade_age_seconds': round(time.time()-flow.updated_at, 2) if flow.updated_at else None,
             'spread_bps': round(m.spread_bps, 3) if m.spread_bps < 1e8 else None,
-            # Depth is normalized to USDT using official MEXC contractSize before scoring.
-            'bid_depth_usdt': round(m.bid_depth_usdt, 2) if (not is_mexc or ev.get('contract_size')) else None,
-            'ask_depth_usdt': round(m.ask_depth_usdt, 2) if (not is_mexc or ev.get('contract_size')) else None,
-            'bid_depth_contracts': round(ev['bid_contract_qty'], 8) if is_mexc else None,
-            'ask_depth_contracts': round(ev['ask_contract_qty'], 8) if is_mexc else None,
-            'contract_size': ev.get('contract_size') if is_mexc else None,
+            'bid_depth_usdt': round(m.bid_depth_usdt, 2),
+            'ask_depth_usdt': round(m.ask_depth_usdt, 2),
             'book_parsed_levels': ev['book_parsed_levels'],
-            'book_parse_errors': ev['book_parse_errors'], 'trade_parse_errors': ev['trade_parse_errors'],
+            'book_parse_errors': ev['book_parse_errors'],
+            'trade_parse_errors': ev['trade_parse_errors'],
             'book_raw_sample': ev['book_raw'], 'trade_raw_sample': ev['trade_raw'],
             'buy_ratio_30s': round(m.buy_ratio, 4),
             'valid': bool(m.valid),
-            'validity_note': '' if m.valid else ('waiting_for_fresh_book_trade_and_contract_normalization' if is_mexc else 'waiting_for_fresh_book_and_trade'),
+            'validity_note': '' if m.valid else 'waiting_for_fresh_binance_book_and_trade',
             'last_error': ev['last_error']
-        }
-    return jsonify({'symbol': symbol, 'venues': result, 'note': 'connected means websocket session established; update counters confirm received data'})
+        },
+        'note': 'Only Binance order book and trade flow are used for analysis. MEXC is the configured execution destination; no live orders are sent.'
+    })
 
 
 @app.get('/score/<symbol>')
@@ -217,7 +218,7 @@ def history(symbol):
     return jsonify({'symbol': symbol.upper(), 'count': len(rows), 'observations': rows[-200:]})
 
 @app.get('/health')
-def health(): return jsonify({'status':'running','mode':settings.mode,'signal_window_seconds':settings.signal_window_seconds,'candle_seconds':settings.candle_seconds,'max_candles':settings.max_candles,'execution':'paper_only' if settings.mode!='live' else 'live_blocked','active_feed_symbols':list(feed_threads),'active_signals':sum(1 for x in manager.signals.values() if x.status=='watching'),'auto_evaluation':'enabled','feed_symbols':list(feed_threads),'score_threshold':settings.score_threshold,'min_buy_ratio':settings.min_buy_ratio,'observation_log':'data/signal_observations.jsonl','webhook_secret_configured':bool(settings.webhook_secret),'tradingview_webhook':'/observer/webhook'})
+def health(): return jsonify({'status':'running','mode':settings.mode,'signal_window_seconds':settings.signal_window_seconds,'candle_seconds':settings.candle_seconds,'max_candles':settings.max_candles,'analysis_exchange':'binance','execution_exchange':'mexc','execution_mode':'paper_only' if settings.mode!='live' else 'live_blocked','active_feed_symbols':list(feed_threads),'active_signals':sum(1 for x in manager.signals.values() if x.status=='watching'),'auto_evaluation':'enabled','feed_symbols':list(feed_threads),'score_threshold':settings.score_threshold,'min_buy_ratio':settings.min_buy_ratio,'observation_log':'data/signal_observations.jsonl','webhook_secret_configured':bool(settings.webhook_secret),'tradingview_webhook':'/observer/webhook'})
 
 if __name__=='__main__':
     log.info('Order Book Engine starting in %s mode',settings.mode)
