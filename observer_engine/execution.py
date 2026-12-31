@@ -68,6 +68,22 @@ class Execution:
             order['pnl_pct'] = (order['net_pnl_usdt'] / order['notional_usdt']) * 100
             return dict(order)
 
+
+    def close_position(self, signal_id, exit_price):
+        if not exit_price or exit_price <= 0:
+            return None
+        with self.lock:
+            order = self.paper_orders.get(signal_id)
+            if not order or order.get('status') != 'open':
+                return None
+            self.update_mark(signal_id, exit_price)
+            order = self.paper_orders[signal_id]
+            order['status'] = 'closed'
+            order['exit_price'] = float(exit_price)
+            order['closed_at'] = time.time()
+            order['updated_at'] = order['closed_at']
+            return dict(order)
+
     def snapshot(self):
         with self.lock:
             return [dict(x) for x in self.paper_orders.values()]
