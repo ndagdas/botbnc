@@ -8,18 +8,19 @@ class Execution:
         self.paper_orders = {}
 
     def precheck(self, symbol, metrics):
-        # Both venues must be fresh, liquid, and show minimum taker-buy participation.
-        for venue in ('binance', 'mexc'):
-            m = metrics.get(venue)
-            if not m or not m.valid:
-                return False, f'{venue}_data_invalid'
-            if m.spread_bps > self.settings.max_spread_bps:
-                return False, f'{venue}_spread_too_wide'
-            if min(m.bid_depth_usdt, m.ask_depth_usdt) < self.settings.min_depth_usdt:
-                return False, f'{venue}_depth_too_low'
-            if m.buy_ratio < self.settings.min_buy_ratio:
-                return False, f'{venue}_taker_buy_ratio_below_minimum'
-        return True, 'all_prechecks_passed'
+        # Binance is the sole market-analysis source. MEXC is only the
+        # configured execution destination; its order book is not consulted.
+        m = metrics.get('binance')
+        if not m or not m.valid:
+            return False, 'binance_data_invalid'
+        if m.spread_bps > self.settings.max_spread_bps:
+            return False, 'binance_spread_too_wide'
+        if min(m.bid_depth_usdt, m.ask_depth_usdt) < self.settings.min_depth_usdt:
+            return False, 'binance_depth_too_low'
+        if m.buy_ratio < self.settings.min_buy_ratio:
+            return False, 'binance_taker_buy_ratio_below_minimum'
+        return True, 'binance_prechecks_passed'
+
 
     def open_long(self, symbol, signal_id, score, parts):
         if self.settings.mode != 'paper':
