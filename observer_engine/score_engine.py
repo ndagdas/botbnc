@@ -1,4 +1,4 @@
-"""V9 cross-venue order-book confirmation scoring (research/paper only)."""
+"""V10 Binance-only order-book confirmation scoring (research/paper only)."""
 from dataclasses import dataclass
 from typing import Dict
 import time
@@ -29,48 +29,32 @@ def venue_quality(m: VenueMetrics, now=None, stale_after=3.0):
 
 def calculate_score(metrics: Dict[str, VenueMetrics], max_spread_bps=20.0, stale_after=3.0):
     now = time.time()
-    required = ('binance', 'mexc')
-    quality = {k: venue_quality(metrics[k], now, stale_after) if k in metrics else 0.0 for k in required}
-    usable = {k: metrics[k] for k in required if quality[k] > 0}
-    if len(usable) != 2:
-        return 0.0, {'error': 'both_venues_must_be_fresh', 'venues': list(usable),
-                     'venue_quality': {k: round(v, 3) for k, v in quality.items()}}
-    weights = {k: quality[k] for k in required}
-    total = sum(weights.values()) or 1.0
-    avg = lambda fn: sum(weights[k] * fn(usable[k]) for k in required) / total
+    m = metrics.get('binance')
+    quality = venue_quality(m, now, stale_after) if m else 0.0
+    if not m or quality <= 0:
+        return 0.0, {'error': 'binance_data_must_be_fresh', 'venues': [],
+                     'venue_quality': {'binance': round(quality, 3)}}
 
-    # Score parts: book 20, taker buy flow 25, bid persistence 15,
-    # price response 15, cross-venue agreement 10, MEXC execution 15.
-    book = avg(lambda v: clamp((v.imbalance + 1.0) / 2.0)) * 20
-    flow = avg(lambda v: clamp((v.buy_ratio - 0.35) / 0.40)) * 25
-    persist = avg(lambda v: clamp(v.bid_persistence)) * 15
-    response = avg(lambda v: clamp((v.price_response + 0.0005) / 0.001)) * 15
-
-    # Agreement penalizes opposite-direction order-book and taker-flow signals.
-    b_imb = [usable[k].imbalance for k in required]
-    b_flow = [usable[k].buy_ratio - 0.5 for k in required]
-    def directional_agreement(values):
-        signs = [1 if x > 0.03 else (-1 if x < -0.03 else 0) for x in values]
-        if signs[0] == signs[1] and signs[0] != 0: return 1.0
-        if signs[0] == 0 or signs[1] == 0: return 0.5
-        return 0.0
-    agreement = (0.45 * directional_agreement(b_imb) + 0.55 * directional_agreement(b_flow)) * 10
-
-    mexc = usable['mexc']
-    spread_score = clamp(1.0 - mexc.spread_bps / max(max_spread_bps, 0.01))
-    depth_score = clamp(min(mexc.bid_depth_usdt, mexc.ask_depth_usdt) / 50000.0)
-    execution = (0.6 * spread_score + 0.4 * depth_score) * 15
-    score = round(book + flow + persist + response + agreement + execution, 2)
+    # Binance-only 100-point scale. Former cross-venue and MEXC execution
+    # points are reassigned to Binance-observable book/flow/persistence/response.
+    book = clamp((m.imbalance + 1.0) / 2.0) * 25
+    flow = clamp((m.buy_ratio - 0.35) / 0.40) * 30
+    persist = clamp(m.bid_persistence) * 20
+    response = clamp((m.price_response + 0.0005) / 0.001) * 25
+    spread_score = clamp(1.0 - m.spread_bps / max(max_spread_bps, 0.01))
+    depth_score = clamp(min(m.bid_depth_usdt, m.ask_depth_usdt) / 50000.0)
+    market_quality = (0.6 * spread_score + 0.4 * depth_score)
+    # Quality remains a gate/weight, not a separate bonus, to preserve the
+    # established score threshold semantics.
+    score = round((book + flow + persist + response) * max(0.05, quality), 2)
     details = {
         'book_imbalance': round(book, 2), 'market_buy_flow': round(flow, 2),
         'bid_persistence': round(persist, 2), 'price_response': round(response, 2),
-        'venue_agreement': round(agreement, 2), 'mexc_execution': round(execution, 2),
-        'venues': list(usable), 'venue_quality': {k: round(v, 3) for k, v in weights.items()},
-        'agreement_checks': {'book_imbalance_same_direction': directional_agreement(b_imb) == 1.0,
-                             'taker_flow_same_direction': directional_agreement(b_flow) == 1.0},
-        'raw': {k: {'imbalance': round(v.imbalance, 4), 'buy_ratio': round(v.buy_ratio, 4),
-                    'bid_persistence': round(v.bid_persistence, 4), 'price_response': round(v.price_response, 6),
-                    'spread_bps': round(v.spread_bps, 3), 'bid_depth_usdt': round(v.bid_depth_usdt, 2),
-                    'ask_depth_usdt': round(v.ask_depth_usdt, 2)} for k, v in usable.items()}
+        'binance_market_quality': round(market_quality, 3),
+        'venues': ['binance'], 'venue_quality': {'binance': round(quality, 3)},
+        'raw': {'binance': {'imbalance': round(m.imbalance, 4), 'buy_ratio': round(m.buy_ratio, 4),
+            'bid_persistence': round(m.bid_persistence, 4), 'price_response': round(m.price_response, 6),
+            'spread_bps': round(m.spread_bps, 3), 'bid_depth_usdt': round(m.bid_depth_usdt, 2),
+            'ask_depth_usdt': round(m.ask_depth_usdt, 2)}}
     }
     return score, details
