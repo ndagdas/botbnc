@@ -113,27 +113,25 @@ class MarketState:
 
     def metrics(self, symbol):
         from .score_engine import VenueMetrics
-        out = {}
         now = time.time()
-        for venue in ('binance', 'mexc'):
-            b = self.books[(venue, symbol)]
-            f = self.flows[(venue, symbol)]
-            bd, ad = b.depth('bid'), b.depth('ask')
-            denom = bd + ad
-            imbalance = (bd-ad)/denom if denom else 0.0
-            hist = list(self.bid_history[(venue, symbol)])
-            persistence = 0.5
-            if len(hist) >= 2 and hist[-2][1] > 0:
-                persistence = max(0, min(1, hist[-1][1]/hist[-2][1]))
-            mids = list(self.mid_history[(venue, symbol)])
-            response = 0.0
-            if len(mids) >= 2 and mids[0][1] > 0:
-                response = (mids[-1][1]-mids[0][1])/mids[0][1]
-            contract_ok = venue != 'mexc' or bool(self.contract_sizes.get(symbol))
-            valid = bool(b.bids and b.asks and f.updated_at and now-b.updated_at <= 3 and now-f.updated_at <= 30 and contract_ok)
-            out[venue] = VenueMetrics(imbalance, f.buy_ratio, persistence, response,
-                b.spread_bps, bd, ad, max(b.updated_at, f.updated_at), valid)
-        return out
+        venue = 'binance'
+        b = self.books[(venue, symbol)]
+        f = self.flows[(venue, symbol)]
+        bd, ad = b.depth('bid'), b.depth('ask')
+        denom = bd + ad
+        imbalance = (bd-ad)/denom if denom else 0.0
+        hist = list(self.bid_history[(venue, symbol)])
+        persistence = 0.5
+        if len(hist) >= 2 and hist[-2][1] > 0:
+            persistence = max(0, min(1, hist[-1][1]/hist[-2][1]))
+        mids = list(self.mid_history[(venue, symbol)])
+        response = 0.0
+        if len(mids) >= 2 and mids[0][1] > 0:
+            response = (mids[-1][1]-mids[0][1])/mids[0][1]
+        valid = bool(b.bids and b.asks and f.updated_at and now-b.updated_at <= 3 and now-f.updated_at <= 30)
+        return {venue: VenueMetrics(imbalance, f.buy_ratio, persistence, response,
+            b.spread_bps, bd, ad, max(b.updated_at, f.updated_at), valid)}
+
 
 
 async def _binance_depth(symbol, state, stop_event):
